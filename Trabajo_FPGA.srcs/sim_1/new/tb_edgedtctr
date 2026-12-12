@@ -1,0 +1,139 @@
+----------------------------------------------------------------------------------
+-- Testbench: tb_edgedtctr
+-- Proyecto:  Trabajo_Ascensor_SED (Sistemas Electronicos Digitales, ETSIDI-UPM)
+-- Rol:       Aseguramiento de la calidad (QA)
+--
+-- Descripcion:
+--   Verifica el detector de flanco (EDGEDTCTR.vhd). En el ascensor, cada
+--   pulsacion de un boton debe generar UNA llamada de un solo ciclo, y debe
+--   generarse al PULSAR el boton (flanco de subida, los pulsadores de la
+--   Nexys 4 DDR son activos a nivel alto), no al soltarlo.
+--
+--   Casos de prueba:
+--     T1  Sin pulsar: la salida permanece a 0.
+--     T2  Al pulsar: aparece un pulso en los ciclos siguientes a la subida.
+--     T3  Pulsacion larga: un unico pulso, de un ciclo de duracion.
+--     T4  Al soltar: no debe aparecer ningun pulso.
+--     T5  Varias pulsaciones seguidas: un pulso por pulsacion.
+--
+--   Cada pulso que aparece se anota indicando si ocurrio tras una subida o
+--   tras una bajada de la entrada, para poder documentarlo en la memoria.
+----------------------------------------------------------------------------------
+
+library IEEE;
+use IEEE.STD_LOGIC_1164.ALL;
+
+entity tb_edgedtctr is
+end tb_edgedtctr;
+
+architecture Behavioral of tb_edgedtctr is
+
+  component EDGEDTCTR
+    Port ( CLK     : in  std_logic;
+           SYNC_IN : in  std_logic;
+           EDGE    : out std_logic);
+  end component;
+
+  constant CLK_PERIOD : time    := 10 ns;
+  constant VENTANA    : natural := 4;   -- ciclos tras un flanco en los que se acepta el pulso
+
+  signal clk     : std_logic := '0';
+  signal sync_in : std_logic := '0';
+  signal edge    : std_logic;
+  signal fin_sim : boolean := false;
+
+  signal pulsos  : natural := 0;  -- numero de ciclos con EDGE = '1'
+
+begin
+
+  uut: EDGEDTCTR
+    port map (CLK => clk, SYNC_IN => sync_in, EDGE => edge);
+
+  clk <= not clk after CLK_PERIOD / 2 when not fin_sim else '0';
+
+  -- Cuenta los ciclos en los que la salida esta activa
+  contador: process(clk)
+  begin
+    if rising_edge(clk) and edge = '1' then
+      pulsos <= pulsos + 1;
+    end if;
+  end process contador;
+
+  estimulos: process
+    variable fallos : natural := 0;
+    variable antes  : natural;
+
+    procedure comprobar(cond : boolean; msg : string) is
+    begin
+      if not cond then
+        report "FALLO: " & msg severity error;
+        fallos := fallos + 1;
+      end if;
+    end procedure;
+
+    procedure esperar(n : natural) is
+    begin
+      for i in 1 to n loop
+        wait until falling_edge(clk);
+      end loop;
+    end procedure;
+  begin
+    -- La entrada se cambia en el flanco de bajada: viene de un sincronizador,
+    -- asi que en el sistema real ya llega alineada con el reloj.
+    esperar(5);
+
+    --------------------------------------------------------------------------
+    report "T1: sin pulsar";
+    antes := pulsos;
+    esperar(10);
+    comprobar(pulsos = antes, "T1: aparece un pulso sin haber pulsado");
+
+    --------------------------------------------------------------------------
+    report "T2 + T3: pulsacion larga (40 ciclos)";
+    antes := pulsos;
+    sync_in <= '1';
+    esperar(VENTANA);
+    if pulsos > antes then
+      report "  -> pulso generado al PULSAR (flanco de subida)";
+    end if;
+    comprobar(pulsos = antes + 1,
+              "T2: no hay pulso al pulsar el boton (se esperaba deteccion de flanco de subida)");
+    esperar(40 - VENTANA);
+    comprobar(pulsos <= antes + 1, "T3: una pulsacion larga genera mas de un pulso");
+
+    --------------------------------------------------------------------------
+    report "T4: soltar el boton";
+    antes := pulsos;
+    sync_in <= '0';
+    esperar(VENTANA);
+    if pulsos > antes then
+      report "  -> pulso generado al SOLTAR (flanco de bajada)";
+    end if;
+    comprobar(pulsos = antes, "T4: aparece un pulso al soltar el boton");
+    esperar(10);
+
+    --------------------------------------------------------------------------
+    report "T5: tres pulsaciones seguidas";
+    antes := pulsos;
+    for i in 1 to 3 loop
+      sync_in <= '1';
+      esperar(8);
+      sync_in <= '0';
+      esperar(8);
+    end loop;
+    comprobar(pulsos = antes + 3, "T5: se esperaban 3 pulsos y hay " &
+              integer'image(pulsos - antes));
+
+    --------------------------------------------------------------------------
+    esperar(5);
+    if fallos = 0 then
+      report "[OK] tb_edgedtctr: todos los casos superados";
+    else
+      report "[FALLO] tb_edgedtctr: " & integer'image(fallos) & " fallos" severity error;
+    end if;
+    fin_sim <= true;
+    assert false report "Fin de la simulacion" severity failure;
+    wait;
+  end process estimulos;
+
+end Behavioral;
