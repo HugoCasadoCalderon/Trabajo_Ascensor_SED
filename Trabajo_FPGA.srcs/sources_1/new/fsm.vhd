@@ -23,24 +23,24 @@ library IEEE;
 use IEEE.STD_LOGIC_1164.ALL;
 use IEEE.NUMERIC_STD.ALL;
 
--- Uncomment the following library declaration if using
--- arithmetic functions with Signed or Unsigned values
---use IEEE.NUMERIC_STD.ALL;
-
--- Uncomment the following library declaration if instantiating
--- any Xilinx leaf cells in this code.
---library UNISIM;
---use UNISIM.VComponents.all;
+--Bloque que representa la maquina de estados del ascensor, con cuatro estados posibles:
+--REPOSO CERRANDO_PUERTAS MOVIENDOSE ABRIENDO_PUERTAS
 
 entity fsm is
    Port ( 
+   --Entradas
    CLK : in std_logic;  --Señal de Reloj para sincronización
    reset : in std_logic; 
-   llamada_piso : std_logic;  --Señal de llamada válida del ascensor
+   llamada_piso : in std_logic;  --Señal de llamada válida del ascensor
    piso_solicitado : in std_logic_vector(1 downto 0); --Piso que ha realizado la lllamada al ascensor
    piso_actual : in std_logic_vector(1 downto 0); --Piso en el que se cuentra el ascensor
+   fin_puerta : in std_logic; --Señal que avisa del fin de la accion de la puerta para el cambio de estado
+   
+   --Salidas
    motor : out std_logic_vector(1 downto 0); --Motor del ascensor 00 parado 01 subiendo 10 bajando
-   puerta : out std_logic --Puerta ascensor 1 abierta 0 cerrada
+   puerta : out std_logic; --Puerta ascensor 1 abierta 0 cerrada
+   hab_puerta : out std_logic; --Señal para controlar el temporizador de la puerta
+   piso_obj : out std_logic_vector(1 downto 0) --Señal para mostrar el display en la placa y el próximo piso hacia el que se avanza
       );
 end fsm;
 
@@ -64,25 +64,34 @@ begin
    end if;
  end process registro_fsm;
  
-logica_fsm:  process(llamada_piso, estado_actual, piso_solicitado, piso_actual, piso_registro)
+logica_fsm:  process(llamada_piso, estado_actual, piso_solicitado, piso_actual, piso_registro,fin_puerta)
 begin
   siguiente_estado <= estado_actual;
   piso_siguiente <= piso_registro;
+  motor <= "00";
+  puerta <= '0';
+  hab_puerta <= '0';
+  piso_obj <= std_logic_vector(piso_registro);
   
   case estado_actual is 
        when REPOSO =>
            motor <= "00";
            puerta <='1';
+           hab_puerta <= '0';
            if(llamada_piso = '1') and (unsigned(piso_solicitado)/= unsigned(piso_actual)) then
              piso_siguiente <= unsigned(piso_solicitado);
              siguiente_estado <= CERRANDO_PUERTAS;
            end if;
        when CERRANDO_PUERTAS =>
-           puerta <= '0';
-           siguiente_estado <= MOVIENDOSE;
+           hab_puerta <= '1';
+           if (fin_puerta = '1') then
+               puerta <= '0';
+               siguiente_estado <= MOVIENDOSE;
+           end if;
            
        when MOVIENDOSE =>
            puerta <= '0';
+           hab_puerta <= '0';
            if unsigned(piso_actual) < piso_registro then
              motor <= "01";
              siguiente_estado <= MOVIENDOSE;
@@ -94,9 +103,12 @@ begin
              siguiente_estado <= ABRIENDO_PUERTAS;
            end if;
         when ABRIENDO_PUERTAS =>
-            puerta <= '1';
+            hab_puerta <= '1';
             motor <= "00";
-            siguiente_estado <= REPOSO;
+            if(fin_puerta = '1')then
+              puerta <= '1';
+              siguiente_estado <= REPOSO;
+            end if;
         end case;
         
 end process logica_fsm;
