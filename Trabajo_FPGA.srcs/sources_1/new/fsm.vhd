@@ -40,6 +40,7 @@ entity fsm is
    motor : out std_logic_vector(1 downto 0); --Motor del ascensor 00 parado 01 subiendo 10 bajando
    puerta : out std_logic; --Puerta ascensor 1 abierta 0 cerrada
    hab_puerta : out std_logic; --Señal para controlar el temporizador de la puerta
+   hab_ascensor : out std_logic; --Señal para controlar el temporizador del ascensor
    piso_obj : out std_logic_vector(1 downto 0) --Señal para mostrar el display en la placa y el próximo piso hacia el que se avanza
       );
 end fsm;
@@ -71,6 +72,7 @@ begin
   motor <= "00";
   puerta <= '0';
   hab_puerta <= '0';
+  hab_ascensor <= '0';
   piso_obj <= std_logic_vector(piso_registro);
   
   case estado_actual is 
@@ -90,6 +92,7 @@ begin
            end if;
            
        when MOVIENDOSE =>
+           hab_ascensor <= '1';
            puerta <= '0';
            hab_puerta <= '0';
            if unsigned(piso_actual) < piso_registro then
@@ -103,6 +106,7 @@ begin
              siguiente_estado <= ABRIENDO_PUERTAS;
            end if;
         when ABRIENDO_PUERTAS =>
+            hab_ascensor <= '0';
             hab_puerta <= '1';
             motor <= "00";
             if(fin_puerta = '1')then
